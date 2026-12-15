@@ -641,13 +641,14 @@ const make = Effect.gen(function* () {
   /** Whether the preview session for a tab still exists. */
   const sessionOpen = (tab: ServerTab) => !closedSessions.has(tabKey(tab.threadId, tab.tabId));
 
-  const dropTab = (tab: ServerTab, closeSession: boolean) => {
+  const dropTab = (tab: ServerTab, closeSession: boolean, viewerEnd?: "gone" | "reconnect") => {
     const key = tabKey(tab.threadId, tab.tabId);
     if (tabs.get(key) !== tab) return;
     tabs.delete(key);
     tab.closing = true;
     // A desktop page outlives the connection unless its session closed with it.
-    const end = tab.desktop && !closeSession && sessionOpen(tab) ? "reconnect" : "gone";
+    const end =
+      viewerEnd ?? (tab.desktop && !closeSession && sessionOpen(tab) ? "reconnect" : "gone");
     for (const viewer of tab.viewers) viewer.push({ _tag: end });
     void tab.control.close().catch(constVoid);
     // The desktop owns its page; letting go only ends this connection.
@@ -1057,7 +1058,12 @@ const make = Effect.gen(function* () {
   const findTab = (threadId: string, tabId: string) =>
     Effect.gen(function* () {
       const existing = tabs.get(tabKey(threadId, tabId));
-      if (existing) return existing;
+      if (existing) {
+        if (existing.desktop || !(yield* desktopChannel.isAttached({ threadId, tabId })))
+          return existing;
+        // A desktop page can attach after the initial headless fallback timed out.
+        dropTab(existing, false, "reconnect");
+      }
       const { sessions } = yield* manager.list({ threadId: ThreadId.make(threadId) });
       const snapshot = sessions.find(
         (session) => session.tabId === tabId && session.runtime === "server",
@@ -1428,11 +1434,12 @@ const make = Effect.gen(function* () {
         "Multiple tabs belong to this agent session. Pass a tabId from preview_open or preview_status tabs.",
         "tabRequired",
       );
+    const tabId = request.tabId ?? latestThreadTab(request.threadId, request.agentSessionId)?.tabId;
     const tab =
-      request.tabId === undefined
-        ? latestThreadTab(request.threadId, request.agentSessionId)
+      tabId === undefined
+        ? undefined
         : await Effect.runPromise(
-            findTab(request.threadId, request.tabId).pipe(Effect.orElseSucceed(constVoid)),
+            findTab(request.threadId, tabId).pipe(Effect.orElseSucceed(constVoid)),
           );
     if (!tab) {
       throw new ServerBrowserPage.ServerBrowserOperationError(
@@ -1460,13 +1467,22 @@ const make = Effect.gen(function* () {
   const runOperation = async (request: PreviewAutomationRequest): Promise<unknown> => {
     const input = request.input;
     switch (request.operation) {
-      case "status":
+      case "status": {
+        const tabId =
+          request.tabId ?? latestThreadTab(request.threadId, request.agentSessionId)?.tabId;
         return statusWithTitle(
-          request.tabId === undefined
-            ? latestThreadTab(request.threadId, request.agentSessionId)
-            : tabs.get(tabKey(request.threadId, request.tabId)),
+          tabId === undefined
+            ? undefined
+            : await Effect.runPromise(
+                findTab(request.threadId, tabId).pipe(
+                  Effect.catchTags({
+                    ServerBrowserTabNotFoundError: () => Effect.succeed(undefined),
+                  }),
+                ),
+              ),
           request.agentSessionId,
         );
+      }
       case "open": {
         if (!request.agentSessionId)
           throw new BrowserControlInterrupted(

@@ -1064,6 +1064,38 @@ it.live("drives the desktop's own page for a tab the desktop renders", () =>
   ).pipe(Effect.provide(layer)),
 );
 
+it.live("reaches the desktop page when it attaches after headless fallback", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, broker, tabId } = yield* ready;
+      const headless = contexts[0]!;
+      expect(desktopConnections).toHaveLength(0);
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, false));
+      desktopTabs.add(tabId);
+
+      const status = yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        operation: "status",
+        input: {},
+        tabId,
+      });
+
+      expect(status.tabId).toBe(tabId);
+      expect(desktopConnections.map((connection) => connection.endpoint)).toEqual([
+        `ws://desktop/${tabId}`,
+      ]);
+      expect(headless.page.close).toHaveBeenCalled();
+      expect(desktopConnections[0]!.context.page.close).not.toHaveBeenCalled();
+      let end = yield* Queue.take(viewer.output);
+      while (end._tag !== "reconnect" && end._tag !== "gone")
+        end = yield* Queue.take(viewer.output);
+      expect(end._tag).toBe("reconnect");
+      yield* broker.invoke({ scope, operation: "status", input: {}, tabId });
+      expect(desktopConnections).toHaveLength(1);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.live("a desktop page the desktop takes back reconnects instead of closing", () =>
   Effect.scoped(
     Effect.gen(function* () {
