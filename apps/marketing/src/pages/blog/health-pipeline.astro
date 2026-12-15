@@ -1,0 +1,135 @@
+---
+import BlogArticle from "../../components/BlogArticle.astro";
+---
+
+<BlogArticle
+  eyebrow="Systems"
+  title="How We Built T3 Code’s Health Pipeline"
+  description="Power-adaptive resource telemetry for the server, providers, terminals, and desktop processes."
+  readTime="8 min read"
+>
+  <p>
+    A coding-agent application is a small operating system. T3 Code can have a server, several
+    provider processes, shells, language servers, terminals, an Electron renderer, and a desktop
+    host all working at once. If the app is going to explain what is happening, it needs more than
+    a green dot and a periodic process list.
+  </p>
+
+  <p>
+    We built a health pipeline that collects the right signals, adapts to the machine it is running
+    on, and makes failure visible without allowing diagnostics to become another source of load.
+    The result is the Resource Monitor in T3 Code’s settings: live CPU, memory, I/O, process-tree,
+    power, thermal, history, and collector-health information in one place.
+  </p>
+
+  <h2>Health is a pipeline, not a status label</h2>
+
+  <p>
+    The useful question is not just “is the server alive?” It is “which part of the system is
+    healthy, how fresh is the signal, and what changed since the last sample?” That distinction
+    matters when an agent is still running but a provider child has stalled, when the desktop is
+    asleep, or when the collector itself needs to be restarted.
+  </p>
+
+  <p>
+    T3 Code therefore keeps health at each boundary. The native collector reports its handshake,
+    protocol version, last sample, restart count, and errors. Electron reports host-power and
+    desktop-process state. The server merges those sources into the public telemetry snapshot and
+    exposes both a current view and bounded history.
+  </p>
+
+  <h2>A sidecar gives us a clean failure boundary</h2>
+
+  <p>
+    The process collector is a standalone Rust executable rather than a Node native addon. It uses
+    operating-system APIs through <code>sysinfo</code>, speaks a schema-validated NDJSON protocol,
+    and runs as a supervised child of the server.
+  </p>
+
+  <p>
+    That choice costs us one persistent process and a small serialization boundary. In return, a
+    collector crash cannot corrupt the Node runtime, the server can restart and version-check it
+    like any other child process, and the same protocol works for the desktop app and the published
+    CLI. The boundary is also honest: if the sidecar is degraded or unavailable, the UI can say so
+    instead of presenting stale numbers as current.
+  </p>
+
+  <h2>The collector follows the process tree</h2>
+
+  <p>
+    A flat process list would miss the relationships that matter. The monitor starts at the T3
+    server, follows descendants, and includes provider-spawned grandchildren such as shells,
+    language servers, and other tools. Desktop Electron processes can be supplied as external
+    roots, so the same view can account for the full application footprint.
+  </p>
+
+  <p>
+    Process identity uses both PID and start time. PIDs are reusable; the pair lets T3 Code avoid
+    attributing a new process to an old one and validates a target before exposing the existing
+    process-signal controls.
+  </p>
+
+  <h2>Collection follows the machine</h2>
+
+  <p>
+    Sampling every second is useful while someone is looking at diagnostics. It is wasteful when a
+    laptop is locked, suspended, thermally constrained, or on battery. The server changes the
+    native sampling interval without restarting the collector: one second on normal AC power,
+    five seconds on battery, and fifteen seconds in constrained states. Unknown or stale power
+    uses a conservative background interval, while an open live diagnostics subscription restores
+    a one-second view.
+  </p>
+
+  <p>
+    History is bounded in memory rather than written to a telemetry database. The native monitor
+    keeps up to one hour of recent samples within explicit snapshot, row, and byte limits. The
+    server asks for history only when the diagnostics view needs it, and receives it in chunks.
+    Observability remains useful without quietly creating a second workload or a new retention
+    problem.
+  </p>
+
+  <h2>The observer is observable</h2>
+
+  <p>
+    A diagnostics system that hides its own cost is hard to trust. The Resource Monitor shows
+    collection duration, scanned and retained process counts, inaccessible-process counts, restart
+    information, and the monitor’s own process. The UI can also refresh a snapshot or explicitly
+    retry a degraded collector.
+  </p>
+
+  <p>
+    This gives failures a recovery path. Native telemetry can fail without taking down the server;
+    Electron telemetry can disappear without losing native process data; repeated sidecar failures
+    stop automatic restart churn until an explicit retry. Each degraded state has a meaning and a
+    way back.
+  </p>
+
+  <h2>What we deliberately did not build</h2>
+
+  <p>
+    This is counter sampling, not syscall tracing. It does not promise every short-lived process,
+    every file path, or every individual write. We also avoid recurring shell probes, mandatory
+    telemetry persistence, and continuously copying the native history into Node.
+  </p>
+
+  <p>
+    Those omissions are part of the design. T3 Code needs dependable answers about the work it is
+    orchestrating, with a bounded cost and clear semantics across macOS, Windows, Linux, desktop,
+    headless, and remote environments. The current pipeline gives us that foundation without
+    pretending to be a tracing platform.
+  </p>
+
+  <blockquote>
+    The best health signal is one that tells you what is alive, what is stale, and what you can do
+    next.
+  </blockquote>
+
+  <p>
+    The implementation is documented in the
+    <a
+      href="https://github.com/pingdotgg/t3code/blob/main/docs/architecture/resource-telemetry.md"
+      target="_blank"
+      rel="noopener noreferrer">resource telemetry architecture</a
+    >, and the feature is available from the Resource Monitor section in T3 Code settings.
+  </p>
+</BlogArticle>

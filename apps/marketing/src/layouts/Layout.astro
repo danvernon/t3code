@@ -44,6 +44,7 @@ const {
             <span class="nav-brand-name">T3 Code</span>
           </a>
           <div class="nav-right">
+            <a class="nav-blog" href="/blog">Blog</a>
             <a
               class="nav-stars"
               href={GITHUB_REPOSITORY_URL}
@@ -73,6 +74,7 @@ const {
           <div class="footer-links">
             <a href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
             <a href="https://discord.gg/jn4EGJjrvv" target="_blank" rel="noopener noreferrer">Discord</a>
+            <a href="/blog">Blog</a>
             <a href="/download">Download</a>
             <a href={IOS_APP_STORE_URL} target="_blank" rel="noopener noreferrer">iOS app</a>
             <a href={ANDROID_PLAY_STORE_URL} target="_blank" rel="noopener noreferrer">Android app</a>
@@ -341,6 +343,20 @@ const {
     display: inline-flex;
     align-items: center;
     gap: 8px;
+  }
+
+  .nav-blog {
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    padding: 0 8px;
+    color: var(--fg-muted);
+    font-size: 13px;
+    transition: color 0.18s ease;
+  }
+
+  .nav-blog:hover {
+    color: var(--fg);
   }
 
   .nav-stars {

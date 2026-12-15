@@ -1,0 +1,145 @@
+---
+import BlogArticle from "../../components/BlogArticle.astro";
+---
+
+<BlogArticle
+  eyebrow="Mobile"
+  title="From Agent Threads to the Lock Screen"
+  description="How T3 Code turns a narrow, signed activity projection into push notifications and Live Activities."
+  readTime="7 min read"
+>
+  <p>
+    Coding agents are useful precisely because they can keep working after you leave the keyboard.
+    That also creates a communication problem: when an agent needs approval, asks for input, or
+    finishes a task, the useful update needs to reach you without turning your phone into a second
+    copy of the entire conversation.
+  </p>
+
+  <p>
+    T3 Code’s answer is agent awareness: a small communication layer that carries the state a
+    person needs from a local environment to a mobile device. It powers push notifications and
+    iOS Live Activities, then links back to the exact thread when you want to take action.
+  </p>
+
+  <h2>A notification is a projection, not a transcript</h2>
+
+  <p>
+    The local environment already knows the full thread, provider output, tool calls, and failure
+    details. The mobile surface usually needs much less: the project, thread, model, current phase,
+    a short status, and a safe route back into the app.
+  </p>
+
+  <p>
+    The environment publishes that narrow projection to the relay’s agent-activity endpoint. The
+    relay stores the current state per thread, aggregates the rows for each user, and sends only
+    the form appropriate for the device: a push notification or a Live Activity update. The relay
+    is not in the hot path for normal T3 Code traffic; it exists to deliver this optional awareness
+    channel.
+  </p>
+
+  <h2>The path from an environment to a phone</h2>
+
+  <p>
+    The flow crosses several trust boundaries, so every hop has a specific job:
+  </p>
+
+  <ol>
+    <li>
+      The environment projects the current thread state and redacts failure detail before it leaves
+      the machine.
+    </li>
+    <li>
+      The relay verifies the environment credential, the signed per-state publish proof, its scope,
+      expiry, nonce, and replay guards.
+    </li>
+    <li>
+      The relay persists the current activity row and builds a small aggregate for the user’s
+      registered devices.
+    </li>
+    <li>
+      Queue workers deliver the update through Apple Push Notification service.
+    </li>
+    <li>
+      The mobile app renders attention-first status and routes a tap back to the thread.
+    </li>
+  </ol>
+
+  <p>
+    The result is intentionally boring when everything is working: an approval request appears,
+    completed work is visible, and a tap opens the right conversation. The complexity stays at the
+    boundaries instead of leaking into the user’s mental model.
+  </p>
+
+  <h2>We aggregate attention before sending</h2>
+
+  <p>
+    A developer may have several agents running across several projects. Sending one independent
+    alert for every state change would be noisy and would not fit the compact surfaces that iOS
+    provides. The relay therefore builds an aggregate with up to five activity rows.
+  </p>
+
+  <p>
+    Rows that need a human come first: approval and input requests outrank failures, active work,
+    and recently finished work. The same state vocabulary travels across surfaces — Connecting,
+    Working, Approval, Input, Done, Failed, and Waiting — so the sidebar, notification, and Live
+    Activity tell the same story.
+  </p>
+
+  <h2>Finished work needs a short afterlife</h2>
+
+  <p>
+    A completed thread cannot disappear immediately if another agent is still active. The relay
+    keeps recent Done and Failed rows in the aggregate long enough for a person to see the outcome,
+    while expiring stale running states so a powered-off machine does not make the active count grow
+    forever.
+  </p>
+
+  <p>
+    Live Activity registration also replays the current aggregate. That means a device that comes
+    back into the foreground can reconcile what it missed instead of waiting for the next state
+    transition.
+  </p>
+
+  <h2>Security begins with the payload</h2>
+
+  <p>
+    Redaction is not a final presentation step. It starts at the environment boundary. Failure
+    messages are projected into fixed summaries, titles and status strings are capped, and deep
+    links are normalized before the relay sends anything to APNs. The mobile client accepts only
+    thread-shaped links and rejects query strings, fragments, malformed paths, and external URLs.
+  </p>
+
+  <p>
+    This gives the communication layer a small contract that is easier to review than a generic
+    “forward whatever the provider said” channel. It also keeps the lock screen useful without
+    exposing the contents of an agent session by default.
+  </p>
+
+  <h2>The communication layer is optional</h2>
+
+  <p>
+    Agent awareness can be enabled or disabled independently from the managed T3 Connect tunnel.
+    The environment can publish activity while the user reaches it through another secure path,
+    such as a local network or Tailscale. If a user signs out, the mobile client stops registration
+    and ends local Live Activities so an old account cannot keep updating the device.
+  </p>
+
+  <p>
+    That separation is important. Remote control, environment connectivity, and mobile awareness
+    are related capabilities, but they do not need to be one permission or one failure domain.
+  </p>
+
+  <blockquote>
+    The phone should tell you when an agent needs you. It should not require you to supervise every
+    token.
+  </blockquote>
+
+  <p>
+    T3 Connect is currently in private beta. The full flow is documented in the
+    <a
+      href="https://github.com/pingdotgg/t3code/blob/main/docs/cloud/t3-code-connect-auth-flow.html"
+      target="_blank"
+      rel="noopener noreferrer">T3 Connect architecture overview</a
+    >.
+  </p>
+</BlogArticle>
